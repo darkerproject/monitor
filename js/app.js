@@ -1228,15 +1228,25 @@
       setTimeout(function(){ytApplyingRemote=false;},400);
     });
   }
+  var ytResultsFor=null,ytSearchSeq=0; // texto al que corresponden los resultados que están en la lista
+  function ytShowResults(){ // al tocar el buscador: vuelve a mostrar la lista (o busca si el texto cambió)
+    var box=$("ytResults"),q=$("ytQuery").value;
+    box.classList.remove("collapsed");
+    if(q.trim()&&q.trim()!==ytResultsFor){if(ytSearchTimer)clearTimeout(ytSearchTimer);ytSearch(q);}
+  }
   function ytSearch(q){
-    var box=$("ytResults");
-    if(!q.trim()){box.innerHTML="";return;}
+    var box=$("ytResults"),seq=++ytSearchSeq;
+    box.classList.remove("collapsed");
+    if(!q.trim()){box.innerHTML="";ytResultsFor=null;return;}
+    ytResultsFor=null;
     box.innerHTML='<div class="yt-empty">Buscando…</div>';
     fetch("https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&maxResults=12&q="+encodeURIComponent(q)+"&key="+YT_KEY)
       .then(function(r){return r.json();})
       .then(function(d){
+        if(seq!==ytSearchSeq)return; // llegó tarde: ya hay una búsqueda más nueva
         box.innerHTML="";
         if(d.error){box.innerHTML='<div class="yt-empty">No se pudo buscar. Revisa la clave o la cuota.</div>';return;}
+        ytResultsFor=q.trim();
         if(!d.items||!d.items.length){box.innerHTML='<div class="yt-empty">Sin resultados</div>';return;}
         d.items.forEach(function(it){
           if(!it.id||!it.id.videoId)return;
@@ -1245,10 +1255,10 @@
           var im=document.createElement("img");im.src=(sn.thumbnails&&sn.thumbnails.default?sn.thumbnails.default.url:"");im.alt="";
           var tx=document.createElement("span");tx.textContent=sn.title||"";
           row.appendChild(im);row.appendChild(tx);
-          row.addEventListener("click",function(){ytHostPlay(vid);});
+          row.addEventListener("click",function(){box.classList.add("collapsed");ytHostPlay(vid);}); // elegido: la lista se guarda
           box.appendChild(row);
         });
-      }).catch(function(){box.innerHTML='<div class="yt-empty">Error de conexión al buscar.</div>';});
+      }).catch(function(){if(seq===ytSearchSeq)box.innerHTML='<div class="yt-empty">Error de conexión al buscar.</div>';});
   }
 
   // ---------- Consola de mezcla (volúmenes locales de escucha) ----------
@@ -2089,6 +2099,8 @@
       var v=this.value;if(ytSearchTimer)clearTimeout(ytSearchTimer);
       ytSearchTimer=setTimeout(function(){ytSearch(v);},350);
     });
+    $("ytQuery").addEventListener("focus",ytShowResults);
+    $("ytQuery").addEventListener("click",ytShowResults);
     $("camCtrl").addEventListener("click",toggleCam);
     $("peopleCtrl").addEventListener("click",function(){openSheet("peopleSheet");});
     $("reqCtrl").addEventListener("click",function(){openSheet("reqSheet");});
