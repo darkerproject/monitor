@@ -1721,10 +1721,191 @@
     });
   }
 
+  // ---------- Guía: recorrido que señala cada parte con una burbuja ----------
+  var GUIDE_HOME=[
+    {t:"Bienvenido a Monitor",x:"Una sala de reuniones para músicos: voz, video y el audio de tu DAW en alta calidad. Este recorrido te muestra cada parte en un minuto."},
+    {el:"startBtn",t:"Instantánea",x:"Abre una sala nueva al momento. Es temporal: sirve para una reunión y listo."},
+    {el:"myRoomsBtn",t:"Mis Salas",x:"Crea salas con nombre y enlace fijo, para usar siempre el mismo enlace con tu banda o tus clientes. Solo tú puedes abrirlas."},
+    {el:"joinBtn",t:"Unirme",x:"Pega el enlace que te enviaron, o vuelve a una sala que guardaste antes."},
+    {el:"faqBtn",t:"Q&A",x:"Preguntas frecuentes, incluida la explicación para conectar tu DAW."},
+    {el:"themeBtn",t:"Tema",x:"Cambia entre modo claro y oscuro."},
+    {el:"guideBtn",t:"Guía dentro de la sala",x:"Cuando estés en una sala, toca Guía otra vez: te explica los controles de la llamada, las herramientas y los ajustes."}
+  ];
+  var GUIDE_ROOM=[
+    {el:".invite",t:"Enlace de invitación",x:"Copia este enlace y envíalo a quien quieras invitar. Mientras esperas puedes probar tu audio."},
+    {el:"reqCtrl",t:"Solicitudes de ingreso",x:"Quien abre tu enlace espera aquí hasta que lo aceptes o lo rechaces. También guarda el enlace de la sala."},
+    {el:".monitor-card",t:"Medidores",x:"Muestra el nivel de tu micrófono. Al activar el DAW aparecen también su medidor y su control de ganancia."},
+    {el:"micCtrl",t:"Mic",x:"Silencia o activa tu micrófono."},
+    {el:"camCtrl",t:"Cámara",x:"Apaga o enciende tu cámara. Con la cámara apagada, los demás ven tu foto o tu nombre."},
+    {el:"screenCtrl",t:"Pantalla",x:"Comparte tu pantalla con la sala. Tu cámara sigue visible mientras compartes."},
+    {el:"toolsCtrl",t:"Tools",x:"Las herramientas para poner audio en la sala. Veamos qué hay dentro."},
+    {sheet:"toolsSheet",el:"toolYouTube",t:"Tools · YouTube",x:"Busca un video y reprodúcelo para todos a la vez. Útil para escuchar una referencia sin compartir pantalla."},
+    {sheet:"toolsSheet",el:"toolDaw",t:"Tools · DAW",x:"Transmite el audio de tu DAW a la sala, en estéreo y sin filtros de voz. La entrada se elige en Ajustes."},
+    {sheet:"toolsSheet",el:"toolRef",t:"Tools · Audio Player",x:function(){return role==="host"
+      ?"Carga un archivo de audio y reprodúcelo para toda la sala. Los invitados también pueden enviarte audios."
+      :"Envía un archivo de audio al anfitrión para que lo reproduzca para toda la sala.";}},
+    {el:"consoleCtrl",t:"Consola",x:"Tu mezcla personal: un canal por cada persona y por cada fuente (DAW, YouTube, Audio Player). Sube, baja o silencia cada uno. Solo cambia lo que tú escuchas."},
+    {el:"peopleCtrl",t:"Personas",x:function(){return "Cambia tu nombre y tu foto, y mira quién está en la sala."+(role==="host"?" Aquí también está el enlace para copiarlo.":"");}},
+    {el:"gearCtrl",t:"Ajustes",x:"La configuración de audio y video. Veamos qué hay dentro."},
+    {sheet:"sheet",el:["micSelect","camSelect","spkSelect"],up:".field",t:"Ajustes · Dispositivos",x:"Elige qué micrófono, cámara y altavoz usar."},
+    {sheet:"sheet",el:"dawField",host:true,t:"Ajustes · Entrada del DAW",x:"El dispositivo virtual por donde sale el audio de tu DAW (Loopback, BlackHole o ZoomAudioDevice)."},
+    {sheet:"sheet",el:"musicRow",t:"Ajustes · Modo música",x:"Quita los filtros de voz del micrófono (eco, ruido, ganancia automática). Actívalo si vas a tocar o cantar por el micrófono."},
+    {sheet:"sheet",el:"eqField",t:"Ajustes · Corregir mis audífonos",x:"Opcional. Busca tu modelo de audífonos y Monitor ajusta la ecualización del DAW que escuchas. Solo te afecta a ti."},
+    {el:"hangCtrl",t:"Salir",x:"Sales de la llamada."}
+  ];
+  var guide={on:false,steps:[],i:0,root:null,hole:null,pop:null,raf:0,token:0,openedSheet:false};
+
+  function guideNodes(s){
+    if(!s.el)return [];
+    var ids=Array.isArray(s.el)?s.el:[s.el];
+    return ids.map(function(q){
+      var n=q.charAt(0)==="."?document.querySelector(q):$(q);
+      if(n&&s.up&&n.closest)n=n.closest(s.up)||n;
+      return n;
+    }).filter(Boolean);
+  }
+  function guideUsable(s){
+    if(s.host&&role!=="host")return false;
+    if(!s.el)return true;
+    var ns=guideNodes(s);if(!ns.length)return false;
+    return ns.every(function(n){
+      var r=n.getBoundingClientRect();
+      if(!n.getClientRects().length||r.width<2||r.height<2)return false;   // display:none u oculto
+      return s.sheet?true:getComputedStyle(n).visibility!=="hidden";         // dentro de un panel se revisa al abrirlo
+    });
+  }
+  function guideRect(s){
+    var ns=guideNodes(s);if(!ns.length)return null;
+    var l=1e9,t=1e9,r=-1e9,b=-1e9;
+    ns.forEach(function(n){var q=n.getBoundingClientRect();l=Math.min(l,q.left);t=Math.min(t,q.top);r=Math.max(r,q.right);b=Math.max(b,q.bottom);});
+    if(r-l<2||b-t<2)return null;
+    var pad=6,vw=window.innerWidth,vh=window.innerHeight;
+    l=Math.max(4,l-pad);t=Math.max(4,t-pad);r=Math.min(vw-4,r+pad);b=Math.min(vh-4,b+pad);
+    var rad=parseFloat(getComputedStyle(ns[0]).borderTopLeftRadius)||0;
+    return {left:l,top:t,width:r-l,height:b-t,right:r,bottom:b,radius:Math.min(Math.max(rad+pad,12),28)};
+  }
+  function guideBuild(){
+    var root=document.createElement("div");root.id="guide";root.setAttribute("role","dialog");root.setAttribute("aria-modal","true");root.setAttribute("aria-label","Guía de Monitor");
+    root.innerHTML='<div class="guide-hole"></div>'+
+      '<div class="guide-pop"><span class="guide-arrow"></span>'+
+        '<button class="guide-x" aria-label="Cerrar guía"><svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>'+
+        '<div class="guide-title"></div><div class="guide-text" aria-live="polite"></div>'+
+        '<div class="guide-foot"><span class="guide-count"></span><span class="guide-btns">'+
+          '<button class="guide-back">Atrás</button><button class="guide-next">Siguiente</button></span></div>'+
+      '</div>';
+    document.body.appendChild(root);
+    guide.root=root;guide.hole=root.querySelector(".guide-hole");guide.pop=root.querySelector(".guide-pop");
+    root.querySelector(".guide-x").addEventListener("click",guideEnd);
+    root.querySelector(".guide-back").addEventListener("click",function(){guideGo(guide.i-1,-1);});
+    root.querySelector(".guide-next").addEventListener("click",function(){guideGo(guide.i+1,1);});
+    document.addEventListener("keydown",function(e){
+      if(!guide.on)return;
+      if(e.key==="Escape"){e.preventDefault();guideEnd();}
+      else if(e.key==="ArrowRight"){e.preventDefault();guideGo(guide.i+1,1);}
+      else if(e.key==="ArrowLeft"){e.preventDefault();guideGo(guide.i-1,-1);}
+    });
+    window.addEventListener("resize",function(){if(guide.on)guideFollow(true);});
+  }
+  function guideStart(){
+    if(guide.on)return;
+    closeSheets();$("faqPage").hidden=true;
+    var inRoom=$("room").classList.contains("show");
+    guide.steps=(inRoom?GUIDE_ROOM:GUIDE_HOME).filter(guideUsable);
+    if(!guide.steps.length)return;
+    if(!guide.root)guideBuild();
+    guide.on=true;guide.openedSheet=false;
+    document.body.classList.add("guide-on");
+    guide.root.classList.add("show");
+    guideGo(0,1);
+  }
+  function guideEnd(){
+    if(!guide.on)return;
+    guide.on=false;guide.token++;
+    cancelAnimationFrame(guide.raf);
+    guide.root.classList.remove("show");guide.pop.classList.remove("show");
+    document.body.classList.remove("guide-on");
+    if(guide.openedSheet){closeSheets();guide.openedSheet=false;}
+  }
+  function guideGo(i,dir){
+    if(!guide.on)return;
+    if(i<0)return;
+    if(i>=guide.steps.length){guideEnd();return;}
+    var s=guide.steps[i];
+    // abrir o cerrar el panel que este paso necesita
+    var open=null;sheetIds.forEach(function(id){if($(id).classList.contains("show"))open=id;});
+    if(s.sheet){if(open!==s.sheet){openSheet(s.sheet);guide.openedSheet=true;}}
+    else if(open&&guide.openedSheet){closeSheets();guide.openedSheet=false;}
+    guide.i=i;
+    var pop=guide.pop;
+    pop.classList.remove("show");
+    var ns=guideNodes(s);
+    if(s.sheet&&ns[0]&&ns[0].scrollIntoView){try{ns[0].scrollIntoView({block:"center"});}catch(e){}}
+    setTimeout(function(){
+      if(!guide.on||guide.i!==i)return;
+      pop.querySelector(".guide-title").textContent=s.t;
+      pop.querySelector(".guide-text").textContent=(typeof s.x==="function")?s.x():s.x;
+      pop.querySelector(".guide-count").textContent=(i+1)+" de "+guide.steps.length;
+      pop.querySelector(".guide-back").style.visibility=i===0?"hidden":"visible";
+      pop.querySelector(".guide-next").textContent=(i===guide.steps.length-1)?"Listo":"Siguiente";
+      guideFollow(false,dir);
+    },pop.dataset.shown?110:0);
+  }
+  // sigue al elemento mientras se acomoda (un panel que se abre, un cambio de tamaño) y luego muestra la burbuja
+  function guideFollow(instant,dir){
+    cancelAnimationFrame(guide.raf);
+    var my=++guide.token,s=guide.steps[guide.i],start=performance.now(),last="",stable=0,shown=instant;
+    (function frame(){
+      if(!guide.on||my!==guide.token)return;
+      var now=performance.now(),r=s.el?guideRect(s):null;
+      if(s.el&&!r&&now-start>500){guideGo(guide.i+(dir||1),dir||1);return;}   // el elemento ya no está: se salta
+      var key=r?[r.left,r.top,r.width,r.height].map(Math.round).join(","):"none";
+      stable=(key===last)?stable+1:0;last=key;
+      guidePaint(r);
+      if(!shown&&(stable>=4||now-start>650)&&(r||!s.el)){
+        shown=true;guide.pop.classList.add("show");guide.pop.dataset.shown="1";
+        var nx=guide.pop.querySelector(".guide-next");try{nx.focus({preventScroll:true});}catch(e){}
+      }
+      if(shown)guidePlace(r);
+      if(now-start<1100)guide.raf=requestAnimationFrame(frame);
+    })();
+  }
+  function guidePaint(r){
+    var h=guide.hole.style,vw=window.innerWidth,vh=window.innerHeight;
+    if(!r){h.left=(vw/2)+"px";h.top=(vh/2)+"px";h.width="0px";h.height="0px";h.borderRadius="0px";guide.hole.classList.add("none");return;}
+    guide.hole.classList.remove("none");
+    h.left=r.left+"px";h.top=r.top+"px";h.width=r.width+"px";h.height=r.height+"px";h.borderRadius=r.radius+"px";
+  }
+  function guidePlace(r){
+    var pop=guide.pop,vw=window.innerWidth,vh=window.innerHeight,m=12,gap=14;
+    var pw=pop.offsetWidth,ph=pop.offsetHeight,x,y,side="none";
+    if(!r){x=(vw-pw)/2;y=(vh-ph)/2;}
+    else{
+      var room={bottom:vh-r.bottom,top:r.top,left:r.left,right:vw-r.right};
+      var need={bottom:ph+gap+m,top:ph+gap+m,left:pw+gap+m,right:pw+gap+m};
+      var order=["bottom","top","left","right"];
+      side=order.filter(function(k){return room[k]>=need[k];})[0];
+      if(!side)side=order.slice().sort(function(a,b){return (room[b]-need[b])-(room[a]-need[a]);})[0];
+      var cx=r.left+r.width/2,cy=r.top+r.height/2;
+      if(side==="bottom"||side==="top"){
+        x=Math.max(m,Math.min(cx-pw/2,vw-pw-m));
+        y=side==="bottom"?r.bottom+gap:r.top-gap-ph;
+        pop.style.setProperty("--ax",Math.max(20,Math.min(cx-x,pw-20))+"px");
+      }else{
+        y=Math.max(m,Math.min(cy-ph/2,vh-ph-m));
+        x=side==="right"?r.right+gap:r.left-gap-pw;
+        pop.style.setProperty("--ay",Math.max(20,Math.min(cy-y,ph-20))+"px");
+      }
+      x=Math.max(m,Math.min(x,vw-pw-m));y=Math.max(m,Math.min(y,vh-ph-m));
+    }
+    pop.setAttribute("data-side",side);
+    pop.style.left=Math.round(x)+"px";pop.style.top=Math.round(y)+"px";
+  }
+
   // ---------- wiring ----------
   document.addEventListener("DOMContentLoaded",function(){
     $("faqBtn").addEventListener("click",function(){closeSheets();$("faqPage").hidden=false;});
     $("faqClose").addEventListener("click",function(){$("faqPage").hidden=true;});
+    if($("guideBtn"))$("guideBtn").addEventListener("click",guideStart);
     $("themeBtn").addEventListener("click",function(){applyTheme(document.documentElement.getAttribute("data-theme")!=="dark");});
     $("startBtn").addEventListener("click",function(){openHostPrejoin(null,"");});
     $("myRoomsBtn").addEventListener("click",function(){renderMyRooms();openSheet("myRoomsSheet");});
